@@ -30,7 +30,7 @@ Cloudflare 负责 DNS。切换时按 Vercel 项目实际推荐的记录配置根
 | `NEXT_PUBLIC_ALGOLIA_*` | 现有客户端搜索配置 |
 | `NEXT_PUBLIC_NOTION_HOST` | 预览选择 `workers.dev` 实例，生产选择 `https://cdn.mcoi.top` |
 
-Pages 的 `EXPORT` 环境变量用于静态导出。Vercel 原生构建通过项目的 `yarn build` 设置构建模式。Algolia 管理密钥通过项目的私有变量配置，预览只使用客户端搜索配置。
+Pages 的 `EXPORT` 环境变量用于静态导出。Vercel 原生构建通过项目的 `yarn build` 设置构建模式。Algolia 管理密钥通过项目的私有变量配置。预览只使用客户端搜索配置，服务端索引同步在管理凭据齐全时才启用。
 
 在 Notion 将文章状态设为 `Published` 后，Vercel 按站点 ISR 配置刷新页面。GitHub 推送触发代码部署。新增插图时，用 Notion 的图片上传功能添加附件。
 
@@ -53,8 +53,9 @@ npx wrangler deploy --config cloudflare/notion-image-proxy/wrangler.toml --env p
 ## 验证与排查
 
 - 本地复现了旧 Vercel 项目的失败。默认 Notion API 返回 403，旧代码把空对象交给 Next.js，随后 `notice`、`categoryOptions` 无法序列化。配置与 Pages 相同的 API 地址后，本地原生构建生成了 99 个静态页面。
-- Jest 通过 37 套、205 项测试，Worker 的 3 项独立测试通过。
+- Jest 通过 38 套、207 项测试，Worker 的 3 项独立测试通过。使用现网 Algolia 只读配置搜索 `Matter` 返回了 19 条匹配。
 - 已部署的 Worker 预览用现网封面和 Notion 附件分别验证了 HTTP 200、图片 MIME 类型以及同一节点的缓存命中。根路径返回 HTTP 404。
+- GitHub 预览分支已触发 Vercel 构建。现网 Sitemap 的 53 篇文章路径都出现在预览 Sitemap 中。
 - 生产切换前，检查 Vercel 最新 Git 预览的首页、历史文章、404、移动端、RSS 和 Sitemap，并用实际项目记录确认域名和证书。
 - Worker 的免费计划有每天 100,000 个请求的账户额度。Vercel 使用 Hobby 计划时，按项目的构建、函数和传输用量核对免费额度。 [Cloudflare Workers 限额](https://developers.cloudflare.com/workers/platform/limits/) · [Vercel Hobby 计划](https://vercel.com/docs/plans/hobby)
 
