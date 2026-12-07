@@ -1,7 +1,15 @@
-name = "notion-image-proxy"
+name = "mcoi-notion-image-proxy"
 main = "worker.mjs"
-compatibility_date = "2026-07-22"
+compatibility_date = "2026-12-07"
+workers_dev = false
+preview_urls = false
 
 routes = [
-  { pattern = "cdn.tangly1024.com", custom_domain = true }
+  { pattern = "cdn.mcoi.top", custom_domain = true }
 ]
+
+[env.preview]
+name = "mcoi-notion-image-proxy-preview"
+workers_dev = true
+preview_urls = false
+routes = []
