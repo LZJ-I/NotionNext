@@ -1,7 +1,7 @@
 import BLOG, { LAYOUT_MAPPINGS } from '@/blog.config'
 import getConfig from 'next/config'
-import dynamic from 'next/dynamic'
 import { useRouter } from 'next/router'
+import { lazy, Suspense } from 'react'
 import { getQueryParam, getQueryVariable, isBrowser } from '../lib/utils'
 
 // 在next.config.js中扫描所有主题
@@ -185,7 +185,7 @@ const getCurrentTheme = (router, fallbackTheme) => {
 }
 
 /**
- * 加载全局布局
+ * 加载全局布局，让冷启动的 ISR 等待主题渲染。
  * @param {*} theme
  * @returns
  */
@@ -194,11 +194,9 @@ export const getBaseLayoutByTheme = theme => {
   if (baseLayoutCache.has(normalizedTheme)) {
     return baseLayoutCache.get(normalizedTheme)
   }
-  const DynamicBaseLayout = dynamic(
-    () =>
-      resolveThemeLayout(normalizedTheme, 'LayoutBase', EmptyBaseLayout),
-    { ssr: true }
-  )
+  const DynamicBaseLayout = lazy(async () => ({
+    default: await resolveThemeLayout(normalizedTheme, 'LayoutBase', EmptyBaseLayout)
+  }))
   baseLayoutCache.set(normalizedTheme, DynamicBaseLayout)
   return DynamicBaseLayout
 }
@@ -210,7 +208,12 @@ export const getBaseLayoutByTheme = theme => {
 export const DynamicLayout = props => {
   const { theme, layoutName } = props
   const SelectedLayout = useLayoutByTheme({ layoutName, theme })
-  return <SelectedLayout {...props} />
+  const Loading = getLayoutLoading(layoutName)
+  return (
+    <Suspense fallback={<Loading />}>
+      <SelectedLayout {...props} />
+    </Suspense>
+  )
 }
 
 /**
@@ -229,12 +232,9 @@ export const useLayoutByTheme = ({ layoutName, theme }) => {
     return layoutByThemeCache.get(cacheKey)
   }
 
-  const loadLayout = () =>
-    resolveThemeLayout(themeQuery, layoutName, EmptyPageLayout)
-  const DynamicLayoutComponent = dynamic(loadLayout, {
-    ssr: true,
-    loading: getLayoutLoading(layoutName)
-  })
+  const DynamicLayoutComponent = lazy(async () => ({
+    default: await resolveThemeLayout(themeQuery, layoutName, EmptyPageLayout)
+  }))
   layoutByThemeCache.set(cacheKey, DynamicLayoutComponent)
   scheduleFixThemeDOM(themeQuery === BLOG.THEME ? 80 : 240)
   return DynamicLayoutComponent

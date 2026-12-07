@@ -10,7 +10,7 @@ import useAdjustStyle from '@/hooks/useAdjustStyle'
 import { GlobalContextProvider } from '@/lib/global'
 import { getBaseLayoutByTheme } from '@/themes/theme'
 import { useRouter } from 'next/router'
-import { useCallback, useEffect, useMemo } from 'react'
+import { Suspense, useCallback, useEffect, useMemo } from 'react'
 import { getQueryParam } from '../lib/utils'
 import ErrorHandler from '@/lib/utils/errorHandler'
 
@@ -87,10 +87,12 @@ const MyApp = ({ Component, pageProps }) => {
     <AppErrorBoundary>
       <GlobalContextProvider {...pageProps}>
         <JSDMirrorResourceHijack />
-        <GLayout {...pageProps}>
-          <SEO {...pageProps} />
-          <Component {...pageProps} />
-        </GLayout>
+        <SEO {...pageProps} />
+        <Suspense fallback={null}>
+          <GLayout {...pageProps}>
+            <Component {...pageProps} />
+          </GLayout>
+        </Suspense>
         <ExternalPlugins {...pageProps} />
       </GlobalContextProvider>
     </AppErrorBoundary>
