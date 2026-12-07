@@ -1,8 +1,8 @@
 # mcoi.top 部署与回滚
 
-当前生产站点由 Cloudflare Pages 项目 `mcoi-top` 提供。Pages 在 `main` 上运行 `yarn export`，产物目录是 `out`。迁移从 GitHub 分支 `codex/mcoi-vercel-preview` 验证，生产切换需要站长确认 DNS 变更。
+生产博客由 Vercel 项目 `my-notion-next` 提供。GitHub 仓库 `LZJ-I/NotionNext` 的 `main` 触发生产部署。Cloudflare Pages 的 `mcoi-top` 项目暂停了自动生产构建，现有部署可用于回滚。
 
-## 目标链路
+## 生产链路
 
 ```mermaid
 flowchart LR
@@ -14,11 +14,11 @@ flowchart LR
     P --> C["cdn.mcoi.top"]
 ```
 
-Cloudflare 负责 DNS。切换时按 Vercel 项目实际推荐的记录配置根域和 `www`，使用 DNS Only。站点现有 canonical、Sitemap 和 RSS 均使用 `https://www.mcoi.top`。
+Cloudflare 负责 DNS，根域和 `www` 使用 NotionNext 指南中的国内加速记录。站点的 canonical、Sitemap 和 RSS 均使用 `https://www.mcoi.top`。 [NotionNext 国内加速指南](https://notionnext.tangly1024.com/user-guide/deploy/vercel-accelerate)
 
 ## Vercel 构建与发布
 
-旧项目 `my-notion-next` 已连接 GitHub，生产分支是 `main`，Node.js 版本为 22。GitHub 预览分支使用 Next.js 原生的 `yarn build`，支持应用的 API Route、ISR 和后台页面。
+Vercel 使用 Node.js 22 与 Next.js 原生的 `yarn build`，支持 API Route、ISR 和后台页面。迁移预览从 `codex/mcoi-vercel-preview` 构建。
 
 | 变量 | 用途 |
 | --- | --- |
@@ -28,7 +28,8 @@ Cloudflare 负责 DNS。切换时按 Vercel 项目实际推荐的记录配置根
 | `NEXT_PUBLIC_THEME`、`NEXT_PUBLIC_LANG` | 沿用现有主题及语言 |
 | `NEXT_PUBLIC_COMMENT_ENV_ID` | 现有站点的评论配置 |
 | `NEXT_PUBLIC_ALGOLIA_*` | 现有客户端搜索配置 |
-| `NEXT_PUBLIC_NOTION_HOST` | 迁移预览分支使用 `https://cdn.mcoi.top`，生产切换时配置同一地址 |
+| `NEXT_PUBLIC_NOTION_HOST` | Notion 图片入口 `https://cdn.mcoi.top` |
+| `ALGOLIA_ADMIN_APP_KEY` | Vercel 私有服务端变量，用于搜索索引同步 |
 
 Pages 的 `EXPORT` 环境变量用于静态导出。Vercel 原生构建通过项目的 `yarn build` 设置构建模式。Algolia 管理密钥通过项目的私有变量配置。预览只使用客户端搜索配置，服务端索引同步在管理凭据齐全时才启用。
 
@@ -55,20 +56,23 @@ npx wrangler deploy --config cloudflare/notion-image-proxy/wrangler.toml --env p
 - 本地复现了旧 Vercel 项目的失败。默认 Notion API 返回 403，旧代码把空对象交给 Next.js，随后 `notice`、`categoryOptions` 无法序列化。配置与 Pages 相同的 API 地址后，本地原生构建生成了 99 个静态页面。
 - Jest 通过 38 套、207 项测试，Worker 的 3 项独立测试通过。使用现网 Algolia 只读配置搜索 `Matter` 返回了 19 条匹配。
 - Worker 预览和正式 CDN 已用现网封面及 Notion 附件分别验证 HTTP 200、图片 MIME 类型和同一节点的缓存命中。正式 CDN 的根路径返回 HTTP 404，HTTPS 证书校验通过。
-- GitHub 预览分支已触发 Vercel 构建。现网 Sitemap 的 53 篇文章路径都出现在预览 Sitemap 中。
-- 生产切换前，检查 Vercel 最新 Git 预览的首页、历史文章、404、移动端、RSS 和 Sitemap，并用实际项目记录确认域名和证书。
-- Worker 的免费计划有每天 100,000 个请求的账户额度。Vercel 使用 Hobby 计划时，按项目的构建、函数和传输用量核对免费额度。 [Cloudflare Workers 限额](https://developers.cloudflare.com/workers/platform/limits/) · [Vercel Hobby 计划](https://vercel.com/docs/plans/hobby)
+- GitHub `main` 已触发 Vercel 生产构建。正式站点 53 条旧文章路径均返回 HTTP 200，Sitemap 包含全部旧路径。RSS、后台入口和 404 页面均通过验证。
+- 生产构建预检发现首页冷启动 ISR 缺少主题布局和 SEO 元数据。默认主题的全局、首页和文章布局在服务端渲染前注册，SEO 元数据独立于主题布局生成。重新生成后核查标题、canonical 和文章列表。
+- 本地生产构建在 1366 像素桌面视口和 390 像素移动视口验证首页及 Matter OTA 文章，均能加载 Notion CDN 图片，浏览器未捕获应用异常。
+- 两个主站域名均已签发新证书。大陆直连和日本代理出口分别验证 `www` 返回 HTTP 200、根域通过 HTTP 307 跳转到 `www`。根域跳转保留文章路径。
+- 大陆直连对当前主站的 3 次首页请求，中位首字节时间约 0.91 秒，Pages 回滚地址约 1.01 秒。日本代理出口的对应测量约为 0.50 秒和 0.56 秒。
+- 本次图片内容迁移 0 张。旧 Pages 的 53 篇文章中识别出 493 个 PicX 图片路径，491 个可通过原镜像访问。`Post-stm32-stdlib` 和 `Post-lanqiaobei` 各有一张旧镜像图返回 403，同路径的 GitHub 原图可访问。
+- Vercel 使用现有 Hobby 计划。Cloudflare Workers 免费计划的账户额度为每天 100,000 次请求。额度内预计新增月费为 0，域名续费单独计算。 [Cloudflare Workers 限额](https://developers.cloudflare.com/workers/platform/limits/) · [Vercel Hobby 计划](https://vercel.com/docs/plans/hobby)
 
 ## 切换与回滚
 
-待确认的主站 DNS 变更如下。目标记录是 Vercel 为 `my-notion-next` 返回的首选地址。
+主站使用以下 DNS 记录。Cloudflare 对两条记录均使用 DNS Only，TTL 为 60 秒。
 
-| 记录 | 当前 | 切换后 |
+| 域名 | Vercel 国内加速记录 | Pages 回滚记录 |
 | --- | --- | --- |
-| `mcoi.top` | CNAME 到 `mcoi-top.pages.dev`，Cloudflare 代理，自动 TTL | 两条 A 记录 `216.198.79.1` 和 `64.29.17.1`，DNS Only |
-| `www.mcoi.top` | CNAME 到 `mcoi-top.pages.dev`，Cloudflare 代理，自动 TTL | CNAME 到 `e68dae7f6b5dc427.vercel-dns-017.com`，DNS Only |
+| `mcoi.top` | A `76.223.126.88` | CNAME `mcoi-top.pages.dev`，Cloudflare 代理，自动 TTL |
+| `www.mcoi.top` | CNAME `cname-china.vercel-dns.com` | CNAME `mcoi-top.pages.dev`，Cloudflare 代理，自动 TTL |
 
-1. 经站长确认后，准备 Vercel 生产变量，部署已验证的迁移提交。合并到 `main` 前暂停 Pages 自动生产构建，保留现有生产部署作为回滚点。
-2. 等 Vercel 生产部署通过验证后，只切换表中的两处 DNS。核查 `mcoi.top` 到 `www.mcoi.top` 的跳转、TLS 和实际内容。Vercel 对普通域名在 DNS 生效后自动申请证书。 [Vercel 证书说明](https://vercel.com/docs/domains/working-with-ssl)
-3. 如果主站需要回滚，移除本次新增的根域 A 记录，将根域和 `www` 恢复为备份中的代理 CNAME。Pages 的生产部署可从 `https://ad5833ea.mcoi-top.pages.dev` 核查。
-4. 如果图片代理需要回滚，恢复上一 Worker 版本，或把站点的图片入口恢复到原 Notion 地址并重新部署。PicX 图片地址独立于 Worker。
+1. 排查主站时，在 Vercel 检查 `main` 对应的部署，再核对表中的两条 DNS 与自定义域名证书。Vercel 对普通域名自动申请和续期证书。切换期间遇到旧证书时，可在 DNS 生效后使用 `vercel certs issue <域名>`，再检查实际入口。 [Vercel 证书说明](https://vercel.com/docs/domains/working-with-ssl)
+2. 主站回滚时，移除根域的加速 A 记录，按表格恢复根域和 `www` 的代理 CNAME。等待权威 DNS 生效后核查两个主站域名。 [Pages 回滚部署](https://ad5833ea.mcoi-top.pages.dev/)
+3. 图片代理回滚时，恢复上一 Worker 版本，或把站点的图片入口恢复到原 Notion 地址并重新部署。PicX 图片地址独立于 Worker。

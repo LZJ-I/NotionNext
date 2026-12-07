@@ -1,7 +1,7 @@
 import BLOG, { LAYOUT_MAPPINGS } from '@/blog.config'
 import getConfig from 'next/config'
+import dynamic from 'next/dynamic'
 import { useRouter } from 'next/router'
-import { lazy, Suspense } from 'react'
 import { getQueryParam, getQueryVariable, isBrowser } from '../lib/utils'
 
 // 在next.config.js中扫描所有主题
@@ -185,7 +185,7 @@ const getCurrentTheme = (router, fallbackTheme) => {
 }
 
 /**
- * 加载全局布局，让冷启动的 ISR 等待主题渲染。
+ * 加载全局布局
  * @param {*} theme
  * @returns
  */
@@ -194,9 +194,11 @@ export const getBaseLayoutByTheme = theme => {
   if (baseLayoutCache.has(normalizedTheme)) {
     return baseLayoutCache.get(normalizedTheme)
   }
-  const DynamicBaseLayout = lazy(async () => ({
-    default: await resolveThemeLayout(normalizedTheme, 'LayoutBase', EmptyBaseLayout)
-  }))
+  const DynamicBaseLayout = dynamic(
+    () =>
+      resolveThemeLayout(normalizedTheme, 'LayoutBase', EmptyBaseLayout),
+    { ssr: true }
+  )
   baseLayoutCache.set(normalizedTheme, DynamicBaseLayout)
   return DynamicBaseLayout
 }
@@ -208,12 +210,7 @@ export const getBaseLayoutByTheme = theme => {
 export const DynamicLayout = props => {
   const { theme, layoutName } = props
   const SelectedLayout = useLayoutByTheme({ layoutName, theme })
-  const Loading = getLayoutLoading(layoutName)
-  return (
-    <Suspense fallback={<Loading />}>
-      <SelectedLayout {...props} />
-    </Suspense>
-  )
+  return <SelectedLayout {...props} />
 }
 
 /**
@@ -225,19 +222,32 @@ export const DynamicLayout = props => {
 export const useLayoutByTheme = ({ layoutName, theme }) => {
   const router = useRouter()
   const themeQuery = getCurrentTheme(router, theme)
-  const cacheKey = `${themeQuery}:${layoutName}`
+  scheduleFixThemeDOM(themeQuery === BLOG.THEME ? 80 : 240)
+  return getLayoutByTheme(themeQuery, layoutName)
+}
 
+const getLayoutByTheme = (themeName, layoutName) => {
+  const cacheKey = `${themeName}:${layoutName}`
   if (layoutByThemeCache.has(cacheKey)) {
-    scheduleFixThemeDOM(themeQuery === BLOG.THEME ? 80 : 240)
     return layoutByThemeCache.get(cacheKey)
   }
 
-  const DynamicLayoutComponent = lazy(async () => ({
-    default: await resolveThemeLayout(themeQuery, layoutName, EmptyPageLayout)
-  }))
+  const loadLayout = () =>
+    resolveThemeLayout(themeName, layoutName, EmptyPageLayout)
+  const DynamicLayoutComponent = dynamic(loadLayout, {
+    ssr: true,
+    loading: getLayoutLoading(layoutName)
+  })
   layoutByThemeCache.set(cacheKey, DynamicLayoutComponent)
-  scheduleFixThemeDOM(themeQuery === BLOG.THEME ? 80 : 240)
   return DynamicLayoutComponent
+}
+
+// 在 Next.js 开始服务端渲染前注册默认主题布局，避免冷启动的 ISR 输出加载占位。
+if (typeof window === 'undefined') {
+  const defaultTheme = normalizeThemeName(BLOG.THEME)
+  getBaseLayoutByTheme(defaultTheme)
+  getLayoutByTheme(defaultTheme, 'LayoutIndex')
+  getLayoutByTheme(defaultTheme, 'LayoutSlug')
 }
 
 /**
