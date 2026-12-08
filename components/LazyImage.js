@@ -1,4 +1,6 @@
 import { siteConfig } from '@/lib/config'
+import { getNotionImageMirror } from '@/lib/db/notion/imageMirrors'
+import { useGlobal } from '@/lib/global'
 import { rewriteStaticAssetUrl } from '@/lib/utils/jsdMirror'
 import Head from 'next/head'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -39,11 +41,13 @@ export default function LazyImage({
 }) {
   const maxWidth = siteConfig('IMAGE_COMPRESS_WIDTH')
   const targetImageWidth = getTargetImageWidth(width, maxWidth)
+  const mirrorSrc = getNotionImageMirror(src, useGlobal()?.notionImageMirrors)
+  const displaySrc = mirrorSrc || src
   const defaultPlaceholderSrc = siteConfig('IMG_LAZY_LOAD_PLACEHOLDER')
   const imageRef = useRef(null)
   const [currentSrc, setCurrentSrc] = useState(
-    priority && src
-      ? adjustImgSize(src, targetImageWidth)
+    priority && displaySrc
+      ? adjustImgSize(displaySrc, targetImageWidth)
       : placeholderSrc || defaultPlaceholderSrc
   )
   const [imageLoaded, setImageLoaded] = useState(Boolean(priority && src))
@@ -57,10 +61,12 @@ export default function LazyImage({
     }
   }
 
-  const handleImageError = useCallback(() => {
+  const handleImageError = useCallback(event => {
     if (imageRef.current) {
       // 优先回退 fallbackSrc，再尝试 placeholderSrc，最后 defaultPlaceholderSrc
-      if (imageRef.current.src !== fallbackSrc && fallbackSrc) {
+      if (mirrorSrc && event?.currentTarget?.src === mirrorSrc) {
+        setCurrentSrc(adjustImgSize(src, targetImageWidth))
+      } else if (imageRef.current.src !== fallbackSrc && fallbackSrc) {
         imageRef.current.src = fallbackSrc
       } else if (imageRef.current.src !== placeholderSrc && placeholderSrc) {
         imageRef.current.src = placeholderSrc
@@ -70,11 +76,11 @@ export default function LazyImage({
       setImageLoaded(true)
       imageRef.current.classList.remove('lazy-image-placeholder')
     }
-  }, [defaultPlaceholderSrc, fallbackSrc, placeholderSrc])
+  }, [defaultPlaceholderSrc, fallbackSrc, mirrorSrc, placeholderSrc, src, targetImageWidth])
 
   useEffect(() => {
     const adjustedImageSrc =
-      rewriteStaticAssetUrl(adjustImgSize(src, targetImageWidth)) ||
+      rewriteStaticAssetUrl(adjustImgSize(displaySrc, targetImageWidth)) ||
       defaultPlaceholderSrc
     const imageElement = imageRef.current
     const handleImageLoaded = () => {
@@ -149,7 +155,7 @@ export default function LazyImage({
       }
     }
   }, [
-    src,
+    displaySrc,
     targetImageWidth,
     priority,
     defaultPlaceholderSrc,
@@ -163,7 +169,7 @@ export default function LazyImage({
   const imgProps = {
     ref: imageRef,
     src: currentSrc,
-    'data-src': rewriteStaticAssetUrl(src), // 存储镜像后的图片地址
+    'data-src': rewriteStaticAssetUrl(displaySrc),
     alt: alt || 'Lazy loaded image',
     onLoad: handleThumbnailLoaded,
     onError: handleImageError,
@@ -203,7 +209,7 @@ export default function LazyImage({
             rel='preload'
             as='image'
             href={rewriteStaticAssetUrl(
-              adjustImgSize(src, targetImageWidth)
+              adjustImgSize(displaySrc, targetImageWidth)
             )}
             fetchpriority='high'
           />

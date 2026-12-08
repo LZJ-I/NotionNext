@@ -1,12 +1,14 @@
 import { siteConfig } from '@/lib/config'
+import { getNotionImageMirror } from '@/lib/db/notion/imageMirrors'
 import { compressImage, mapImgUrl } from '@/lib/db/notion/mapImage'
+import { useGlobal } from '@/lib/global'
 import NotionEmbed from '@/components/NotionEmbed'
 import NotionLink from '@/components/NotionLink'
 import { isBrowser, loadExternalResource } from '@/lib/utils'
 import mediumZoom from '@fisch0920/medium-zoom'
 import 'katex/dist/katex.min.css'
 import dynamic from 'next/dynamic'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { NotionRenderer } from 'react-notion-x'
 
 /**
@@ -16,6 +18,7 @@ import { NotionRenderer } from 'react-notion-x'
  * @returns
  */
 const NotionPage = ({ post, className }) => {
+  const mirrors = useGlobal()?.notionImageMirrors
   // 是否关闭数据库和画册的点击跳转
   const POST_DISABLE_GALLERY_CLICK = siteConfig('POST_DISABLE_GALLERY_CLICK')
   const POST_DISABLE_DATABASE_CLICK = siteConfig('POST_DISABLE_DATABASE_CLICK')
@@ -118,11 +121,13 @@ const NotionPage = ({ post, className }) => {
         recordMap={post?.blockMap}
         mapPageUrl={mapPageUrl}
         mapImageUrl={mapImgUrl}
+        forceCustomImages={Boolean(mirrors && Object.keys(mirrors).length)}
         components={{
           Code,
           Collection,
           Embed: NotionEmbed,
           Equation,
+          Image: NotionImage,
           Link: NotionLink,
           Modal,
           Pdf,
@@ -134,6 +139,37 @@ const NotionPage = ({ post, className }) => {
       <AdEmbed />
       {hasCodeBlock(post?.blockMap) && <PrismMac />}
     </div>
+  )
+}
+
+function NotionImage({ src, alt, className, style, priority, onLoad, width, height }) {
+  const mirror = getNotionImageMirror(src, useGlobal()?.notionImageMirrors)
+  const [failedMirror, setFailedMirror] = useState(null)
+  const imageRef = useRef(null)
+  const useMirror = mirror && failedMirror !== mirror
+
+  useEffect(() => {
+    const image = imageRef.current
+    if (useMirror && image?.complete && image.naturalWidth === 0) {
+      setFailedMirror(mirror)
+    }
+  }, [mirror, useMirror])
+
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      ref={imageRef}
+      src={useMirror ? mirror : src}
+      alt={alt}
+      className={className}
+      style={style}
+      width={width || undefined}
+      height={width ? height : undefined}
+      loading={priority ? 'eager' : 'lazy'}
+      decoding='async'
+      onLoad={onLoad}
+      onError={useMirror ? () => setFailedMirror(mirror) : undefined}
+    />
   )
 }
 
